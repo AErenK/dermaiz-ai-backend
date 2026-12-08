@@ -1,0 +1,10 @@
+data/
+HAM10000/
+*.pth
+*.pt
+*.zip
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+.env
