@@ -51,13 +51,13 @@ def _enforce_rate_limit(request: Request) -> None:
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "model": "efficientnet_b2_hybrid_v2"}
+    return {"status": "ok", "model": "efficientnet_b2_hybrid_v3_13class", "num_classes": len(CLASSES)}
 
-# HAM10000 sınıfları
-CLASSES = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
+# Hibrit v3 sınıfları (HAM10000 + PAD-UFES-20 + Skin22: 13 sınıf)
+CLASSES = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc", "acne", "eczema", "infectious", "psoriasis", "warts", "normal"]
 HIGH_RISK_CLASSES = {"mel", "bcc", "akiec"}
 
-MODEL_PATH = "dermaiz_hybrid_v2_efficientnet_b2.pth"
+MODEL_PATH = "dermaiz_hybrid_v3_13class_b2.pth"
 IMG_SIZE = 260
 # Temperature Scaling kalibrasyon katsayısı (T > 1 aşırı güvenli logitleri yumuşatır)
 TEMPERATURE = 1.5
@@ -277,8 +277,8 @@ async def analyze(
         or norm_entropy > ENTROPY_UNCERTAIN_THRESHOLD
     )
     uncertainty_msg = (
-        "Görünüm mevcut 7 lezyon sınıfı arasında yüksek belirsizlik taşıyor "
-        "(sivilce, tahriş veya kapsam dışı cilt bulgusu olabilir). Lütfen klinik değerlendirmeyi esas alın."
+        "Görünüm mevcut 13 cilt sınıfı arasında yüksek belirsizlik taşıyor "
+        "(tahriş veya kapsam dışı cilt bulgusu olabilir). Lütfen klinik değerlendirmeyi esas alın."
         if is_uncertain
         else None
     )

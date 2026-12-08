@@ -18,7 +18,8 @@
 | :--- | :--- | :---: | :---: | :---: |
 | Baseline (`EfficientNet-B0`) | HAM10000 (`n=1494`) | %80.46 | 0.6970 | 0.5196 |
 | Hibrit v1 (`EfficientNet-B0`) | HAM10000 + PAD-UFES-20 (`n=1859`) | %79.72 | 0.7128 | 0.5519 |
-| Hibrit v2 (`EfficientNet-B2`) | HAM10000 + PAD-UFES-20 (`n=1859`) | **%81.76** | **0.7219** | **0.6266** |
+| Hibrit v2 (`EfficientNet-B2`, 7 Sınıf) | HAM10000 + PAD-UFES-20 (`n=1859`) | %81.76 | 0.7219 | **0.6266** |
+| **Hibrit v3 (`EfficientNet-B2`, 13 Sınıf)** | HAM10000 + PAD-UFES-20 + Skin22 (`n=3328`) | **%81.85** | **0.7936** | 0.6161 |
 
 - **Temperature Scaling (`T=1.5`) Kalibrasyonu:** HAM10000 test setinde ECE değeri `0.0857` → **`0.0285`** seviyesine düşürülmüştür.
 - **Akıllı Telefon Alt Kümesi (`PAD-UFES-20`, `n=329`):** Hibrit v2 ile **%76.29** doğruluk (`weighted F1: 0.7611`).
