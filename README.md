@@ -23,6 +23,7 @@
 
 - **Temperature Scaling (`T=1.5`) Kalibrasyonu:** HAM10000 test setinde ECE değeri `0.0857` → **`0.0285`** seviyesine düşürülmüştür.
 - **Akıllı Telefon Alt Kümesi (`PAD-UFES-20`, `n=329`):** Hibrit v2 ile **%76.29** doğruluk (`weighted F1: 0.7611`).
+- **Triyaj Kıyaslaması & McNemar Testi (`25` Senaryo):** Yaklaşım 1 (`%36.0`, `16` düşük öncelik hatası) vs. Yaklaşım 2 (**`%96.0`**, **`0`** düşük öncelik hatası) — McNemar $\chi^2 = 11.53$, **$p = 0.000275$**.
 
 ## Kurulum ve Çalıştırma
 
