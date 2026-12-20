@@ -51,31 +51,66 @@ def _enforce_rate_limit(request: Request) -> None:
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "model": "efficientnet_b2_hybrid_v3_13class", "num_classes": len(CLASSES)}
+    active = "ensemble_v3_b2_v4_convnext_tiny_13class" if model_v4 is not None else "efficientnet_b2_hybrid_v3_13class"
+    return {
+        "status": "ok",
+        "model": active,
+        "num_classes": len(CLASSES),
+        "ensemble_active": model_v4 is not None,
+        "ensemble_weights": {"v3_efficientnet_b2": V3_WEIGHT, "v4_convnext_tiny": V4_WEIGHT} if model_v4 is not None else None,
+    }
 
-# Hibrit v3 sınıfları (HAM10000 + PAD-UFES-20 + Skin22: 13 sınıf)
+
+# 13 sınıf (HAM10000 + PAD-UFES-20 + Skin22)
 CLASSES = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc", "acne", "eczema", "infectious", "psoriasis", "warts", "normal"]
 HIGH_RISK_CLASSES = {"mel", "bcc", "akiec"}
 
-MODEL_PATH = "dermaiz_hybrid_v3_13class_b2.pth"
-IMG_SIZE = 260
+V3_MODEL_PATH = "dermaiz_hybrid_v3_13class_b2.pth"
+V4_MODEL_PATH = "dermaiz_hybrid_v4_13class_convnext_tiny.pth"
+V3_IMG_SIZE = 260
+V4_IMG_SIZE = 288
+V3_WEIGHT = 0.45
+V4_WEIGHT = 0.55
+
 # Temperature Scaling kalibrasyon katsayısı (T > 1 aşırı güvenli logitleri yumuşatır)
 TEMPERATURE = 1.5
 # OOD / Belirsizlik eşikleri (sivilce / kapsam dışı cilt bulguları için uyarı)
 CONFIDENCE_UNCERTAIN_THRESHOLD = 0.45
 ENTROPY_UNCERTAIN_THRESHOLD = 0.78
 
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-model = models.efficientnet_b2(weights=models.EfficientNet_B2_Weights.DEFAULT)
-model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(CLASSES))
-model.load_state_dict(torch.load(MODEL_PATH, map_location=device))
-model.to(device).eval()
+device = torch.device("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
 
-preprocess = transforms.Compose([
-    transforms.Resize((IMG_SIZE, IMG_SIZE)),
+# v3: EfficientNet-B2 (Grad-CAM ve yüksek melanom duyarlılığı için)
+model_v3 = models.efficientnet_b2(weights=None)
+model_v3.classifier[1] = nn.Linear(model_v3.classifier[1].in_features, len(CLASSES))
+model_v3.load_state_dict(torch.load(V3_MODEL_PATH, map_location=device))
+model_v3.to(device).eval()
+
+# v4: ConvNeXt-Tiny (varsa otomatik olarak 0.45×v3 + 0.55×v4 Ensemble aktif olur)
+model_v4 = None
+if os.path.exists(V4_MODEL_PATH):
+    model_v4 = models.convnext_tiny(weights=None)
+    model_v4.classifier[2] = nn.Linear(model_v4.classifier[2].in_features, len(CLASSES))
+    model_v4.load_state_dict(torch.load(V4_MODEL_PATH, map_location=device))
+    model_v4.to(device).eval()
+    print(f"Ensemble aktif: {V3_WEIGHT}×v3 (EfficientNet-B2) + {V4_WEIGHT}×v4 (ConvNeXt-Tiny) | cihaz={device}")
+else:
+    print(f"Uyarı: {V4_MODEL_PATH} bulunamadı, yalnızca v3 (EfficientNet-B2) çalışıyor | cihaz={device}")
+
+# Geriye dönük uyumluluk için Grad-CAM ve tekil referans
+model = model_v3
+
+preprocess_v3 = transforms.Compose([
+    transforms.Resize((V3_IMG_SIZE, V3_IMG_SIZE)),
     transforms.ToTensor(),
     transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
 ])
+preprocess_v4 = transforms.Compose([
+    transforms.Resize((V4_IMG_SIZE, V4_IMG_SIZE)),
+    transforms.ToTensor(),
+    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+])
+preprocess = preprocess_v3
 
 
 def check_image_quality(bgr_img: np.ndarray) -> tuple[bool, str | None]:
@@ -207,20 +242,31 @@ def generate_gradcam_base64(input_tensor: torch.Tensor, target_class: int, orig_
 
 def predict_with_tta(pil_img: Image.Image) -> tuple[torch.Tensor, torch.Tensor]:
     """
-    Test-Time Augmentation (TTA): Orijinal, yatay çevrilmiş, dikey çevrilmiş
-    ve 90 derece döndürülmüş 4 görünümün ortalama olasılığını hesaplar.
+    4-yönlü Test-Time Augmentation (TTA): Orijinal, yatay çevirme, dikey çevirme
+    ve yatay+dikey çevirme görünümlerinin ortalama olasılığını hesaplar.
+    model_v4 (ConvNeXt-Tiny) mevcutsa 0.45×v3 + 0.55×v4 Ensemble çıkarımı yapar.
     """
     variants = [
         pil_img,
         pil_img.transpose(Image.FLIP_LEFT_RIGHT),
         pil_img.transpose(Image.FLIP_TOP_BOTTOM),
-        pil_img.rotate(90, expand=False),
+        pil_img.transpose(Image.FLIP_LEFT_RIGHT).transpose(Image.FLIP_TOP_BOTTOM),
     ]
-    batch = torch.stack([preprocess(v) for v in variants]).to(device)
+    batch_v3 = torch.stack([preprocess_v3(v) for v in variants]).to(device)
     with torch.no_grad():
-        logits = model(batch)
-        raw_probs = torch.softmax(logits, dim=1).mean(dim=0)
-        cal_probs = torch.softmax(logits / TEMPERATURE, dim=1).mean(dim=0)
+        logits_v3 = model_v3(batch_v3)
+        raw_v3 = torch.softmax(logits_v3, dim=1).mean(dim=0)
+        cal_v3 = torch.softmax(logits_v3 / TEMPERATURE, dim=1).mean(dim=0)
+
+        if model_v4 is not None:
+            batch_v4 = torch.stack([preprocess_v4(v) for v in variants]).to(device)
+            logits_v4 = model_v4(batch_v4)
+            raw_v4 = torch.softmax(logits_v4, dim=1).mean(dim=0)
+            cal_v4 = torch.softmax(logits_v4 / TEMPERATURE, dim=1).mean(dim=0)
+            raw_probs = V3_WEIGHT * raw_v3 + V4_WEIGHT * raw_v4
+            cal_probs = V3_WEIGHT * cal_v3 + V4_WEIGHT * cal_v4
+        else:
+            raw_probs, cal_probs = raw_v3, cal_v3
     return raw_probs, cal_probs
 
 
