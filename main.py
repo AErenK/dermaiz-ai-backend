@@ -24,7 +24,7 @@ API_SECRET_KEY = os.getenv("DERMAIZ_API_KEY", "").strip()
 
 _ip_requests: dict[str, deque[float]] = defaultdict(deque)
 
-app = FastAPI(title="Dermaİz Analiz Servisi")
+app = FastAPI(title="Dermaİz Analiz Servisi (19 Sınıf)")
 
 
 @app.middleware("http")
@@ -49,72 +49,92 @@ def _enforce_rate_limit(request: Request) -> None:
     bucket.append(now)
 
 
-@app.get("/health")
-async def health():
-    active = "ensemble_v3_b2_v4_convnext_tiny_13class" if model_v4 is not None else "efficientnet_b2_hybrid_v3_13class"
-    return {
-        "status": "ok",
-        "model": active,
-        "num_classes": len(CLASSES),
-        "ensemble_active": model_v4 is not None,
-        "ensemble_weights": {"v3_efficientnet_b2": V3_WEIGHT, "v4_convnext_tiny": V4_WEIGHT} if model_v4 is not None else None,
-    }
+# 19 sınıf (HAM10000 + PAD-UFES-20 + Skin22 — Hibrit v5)
+CLASSES = [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "scc",
+    "vasc",
+    "acne",
+    "rosacea",
+    "eczema",
+    "bullous",
+    "drug_eruption",
+    "infectious",
+    "bites",
+    "psoriasis",
+    "warts",
+    "vitiligo",
+    "normal",
+]
+HIGH_RISK_CLASSES = {"mel", "bcc", "scc", "akiec"}
 
+V5_CONVNEXT_PATH = "dermaiz_hybrid_v5_19class_convnext_tiny.pth"
+V5_B2_PATH = "dermaiz_hybrid_v5_19class_efficientnet_b2.pth"
+CONVNEXT_IMG_SIZE = 288
+B2_IMG_SIZE = 260
+CONVNEXT_WEIGHT = 0.55
+B2_WEIGHT = 0.45
 
-# 13 sınıf (HAM10000 + PAD-UFES-20 + Skin22)
-CLASSES = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc", "acne", "eczema", "infectious", "psoriasis", "warts", "normal"]
-HIGH_RISK_CLASSES = {"mel", "bcc", "akiec"}
-
-V3_MODEL_PATH = "dermaiz_hybrid_v3_13class_b2.pth"
-V4_MODEL_PATH = "dermaiz_hybrid_v4_13class_convnext_tiny.pth"
-V3_IMG_SIZE = 260
-V4_IMG_SIZE = 288
-V3_WEIGHT = 0.45
-V4_WEIGHT = 0.55
-
-# Temperature Scaling kalibrasyon katsayısı (T > 1 aşırı güvenli logitleri yumuşatır)
+# Temperature Scaling kalibrasyon katsayısı
 TEMPERATURE = 1.5
-# OOD / Belirsizlik eşikleri (sivilce / kapsam dışı cilt bulguları için uyarı)
-CONFIDENCE_UNCERTAIN_THRESHOLD = 0.45
+# OOD / Belirsizlik eşikleri
+CONFIDENCE_UNCERTAIN_THRESHOLD = 0.42
 ENTROPY_UNCERTAIN_THRESHOLD = 0.78
 
 device = torch.device("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
 
-# v3: EfficientNet-B2 (Grad-CAM ve yüksek melanom duyarlılığı için)
-model_v3 = models.efficientnet_b2(weights=None)
-model_v3.classifier[1] = nn.Linear(model_v3.classifier[1].in_features, len(CLASSES))
-model_v3.load_state_dict(torch.load(V3_MODEL_PATH, map_location=device))
-model_v3.to(device).eval()
+# Ana model: v5 ConvNeXt-Tiny (19 sınıf, 288x288)
+model_convnext = models.convnext_tiny(weights=None)
+model_convnext.classifier[2] = nn.Linear(model_convnext.classifier[2].in_features, len(CLASSES))
+model_convnext.load_state_dict(torch.load(V5_CONVNEXT_PATH, map_location=device))
+model_convnext.to(device).eval()
 
-# v4: ConvNeXt-Tiny (varsa otomatik olarak 0.45×v3 + 0.55×v4 Ensemble aktif olur)
-model_v4 = None
-if os.path.exists(V4_MODEL_PATH):
-    model_v4 = models.convnext_tiny(weights=None)
-    model_v4.classifier[2] = nn.Linear(model_v4.classifier[2].in_features, len(CLASSES))
-    model_v4.load_state_dict(torch.load(V4_MODEL_PATH, map_location=device))
-    model_v4.to(device).eval()
-    print(f"Ensemble aktif: {V3_WEIGHT}×v3 (EfficientNet-B2) + {V4_WEIGHT}×v4 (ConvNeXt-Tiny) | cihaz={device}")
+# Opsiyonel Ensemble ikinci omurga: v5 EfficientNet-B2 (19 sınıf, 260x260)
+model_b2 = None
+if os.path.exists(V5_B2_PATH):
+    model_b2 = models.efficientnet_b2(weights=None)
+    model_b2.classifier[1] = nn.Linear(model_b2.classifier[1].in_features, len(CLASSES))
+    model_b2.load_state_dict(torch.load(V5_B2_PATH, map_location=device))
+    model_b2.to(device).eval()
+    print(f"19-sınıf Ensemble aktif: {CONVNEXT_WEIGHT}×ConvNeXt-Tiny + {B2_WEIGHT}×EfficientNet-B2 | cihaz={device}")
 else:
-    print(f"Uyarı: {V4_MODEL_PATH} bulunamadı, yalnızca v3 (EfficientNet-B2) çalışıyor | cihaz={device}")
+    print(f"19-sınıf v5 ConvNeXt-Tiny aktif ({V5_CONVNEXT_PATH}) | cihaz={device}")
 
-# Geriye dönük uyumluluk için Grad-CAM ve tekil referans
-model = model_v3
+# Grad-CAM referansı
+model = model_convnext
 
-preprocess_v3 = transforms.Compose([
-    transforms.Resize((V3_IMG_SIZE, V3_IMG_SIZE)),
+preprocess_convnext = transforms.Compose([
+    transforms.Resize((CONVNEXT_IMG_SIZE, CONVNEXT_IMG_SIZE)),
     transforms.ToTensor(),
     transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
 ])
-preprocess_v4 = transforms.Compose([
-    transforms.Resize((V4_IMG_SIZE, V4_IMG_SIZE)),
+preprocess_b2 = transforms.Compose([
+    transforms.Resize((B2_IMG_SIZE, B2_IMG_SIZE)),
     transforms.ToTensor(),
     transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
 ])
-preprocess = preprocess_v3
+preprocess = preprocess_convnext
+
+
+@app.get("/health")
+async def health():
+    active = "ensemble_v5_convnext_tiny_efficientnet_b2_19class" if model_b2 is not None else "convnext_tiny_hybrid_v5_19class"
+    return {
+        "status": "ok",
+        "model": active,
+        "num_classes": len(CLASSES),
+        "classes": CLASSES,
+        "ensemble_active": model_b2 is not None,
+        "ensemble_weights": {"v5_convnext_tiny": CONVNEXT_WEIGHT, "v5_efficientnet_b2": B2_WEIGHT} if model_b2 is not None else None,
+    }
 
 
 def check_image_quality(bgr_img: np.ndarray) -> tuple[bool, str | None]:
-    # Telefon çözünürlük farklarından etkilenmemek için standart ölçekte ölçüm yap
     std_img = cv2.resize(bgr_img, (512, 512), interpolation=cv2.INTER_AREA)
     gray = cv2.cvtColor(std_img, cv2.COLOR_BGR2GRAY)
     blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
@@ -129,16 +149,10 @@ def check_image_quality(bgr_img: np.ndarray) -> tuple[bool, str | None]:
 
 
 def extract_lesion_features(rgb_img: np.ndarray) -> dict | None:
-    """
-    Lezyon sınırını Otsu eşiklemesiyle çıkarıp asimetri, sınır düzensizliği
-    ve renk değişkenliğini (0.0 - 1.0) yaklaşık olarak hesaplar.
-    Sınır güvenilir çıkarılamazsa None döndürür.
-    """
     resized = cv2.resize(rgb_img, (224, 224))
     gray = cv2.cvtColor(resized, cv2.COLOR_RGB2GRAY)
     blurred = cv2.GaussianBlur(gray, (7, 7), 0)
 
-    # Koyu lezyonlar için ters Otsu eşikleme
     _, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
     kernel = np.ones((5, 5), np.uint8)
     mask = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel)
@@ -151,12 +165,9 @@ def extract_lesion_features(rgb_img: np.ndarray) -> dict | None:
     largest = max(contours, key=cv2.contourArea)
     area = float(cv2.contourArea(largest))
     total_area = float(224 * 224)
-
-    # Lezyon alanı çok küçük veya tüm kadrajı kaplıyorsa sınır güvenilir değildir
     if area < total_area * 0.03 or area > total_area * 0.85:
         return None
 
-    # 1. Asimetri (yatay + dikey ayna farkı)
     x, y, w, h = cv2.boundingRect(largest)
     roi_mask = mask[y:y + h, x:x + w]
     if roi_mask.size == 0:
@@ -167,12 +178,10 @@ def extract_lesion_features(rgb_img: np.ndarray) -> dict | None:
     asym_v = float(np.sum(roi_mask != flip_v)) / float(roi_mask.size)
     asymmetry_score = min(1.0, (asym_h + asym_v) / 2.0 * 1.5)
 
-    # 2. Sınır düzensizliği (kompaktlık: P^2 / (4 * pi * A))
     perimeter = float(cv2.arcLength(largest, True))
     compactness = (perimeter ** 2) / (4.0 * np.pi * area) if area > 0 else 1.0
     border_irregularity = min(1.0, max(0.0, (compactness - 1.0) / 4.0))
 
-    # 3. Renk değişkenliği (LAB uzayında lezyon içi standart sapma)
     lab = cv2.cvtColor(resized, cv2.COLOR_RGB2LAB)
     lesion_pixels = lab[mask > 0]
     if len(lesion_pixels) < 20:
@@ -193,10 +202,6 @@ def compute_derma_evidence_score(
     features: dict | None,
     is_quality_ok: bool,
 ) -> float | None:
-    """
-    Model olasılığı ve görüntü özniteliklerini birleştiren deneysel DermaEvidence Score.
-    Kalite düşükse veya sınır çıkarılamadıysa skor üretmez (yanlış güven vermez).
-    """
     if not is_quality_ok or features is None:
         return None
     risk_base = calibrated_conf if pred_class in HIGH_RISK_CLASSES else (1.0 - calibrated_conf) * 0.45
@@ -241,32 +246,27 @@ def generate_gradcam_base64(input_tensor: torch.Tensor, target_class: int, orig_
 
 
 def predict_with_tta(pil_img: Image.Image) -> tuple[torch.Tensor, torch.Tensor]:
-    """
-    4-yönlü Test-Time Augmentation (TTA): Orijinal, yatay çevirme, dikey çevirme
-    ve yatay+dikey çevirme görünümlerinin ortalama olasılığını hesaplar.
-    model_v4 (ConvNeXt-Tiny) mevcutsa 0.45×v3 + 0.55×v4 Ensemble çıkarımı yapar.
-    """
     variants = [
         pil_img,
         pil_img.transpose(Image.FLIP_LEFT_RIGHT),
         pil_img.transpose(Image.FLIP_TOP_BOTTOM),
         pil_img.transpose(Image.FLIP_LEFT_RIGHT).transpose(Image.FLIP_TOP_BOTTOM),
     ]
-    batch_v3 = torch.stack([preprocess_v3(v) for v in variants]).to(device)
+    batch_cn = torch.stack([preprocess_convnext(v) for v in variants]).to(device)
     with torch.no_grad():
-        logits_v3 = model_v3(batch_v3)
-        raw_v3 = torch.softmax(logits_v3, dim=1).mean(dim=0)
-        cal_v3 = torch.softmax(logits_v3 / TEMPERATURE, dim=1).mean(dim=0)
+        logits_cn = model_convnext(batch_cn)
+        raw_cn = torch.softmax(logits_cn, dim=1).mean(dim=0)
+        cal_cn = torch.softmax(logits_cn / TEMPERATURE, dim=1).mean(dim=0)
 
-        if model_v4 is not None:
-            batch_v4 = torch.stack([preprocess_v4(v) for v in variants]).to(device)
-            logits_v4 = model_v4(batch_v4)
-            raw_v4 = torch.softmax(logits_v4, dim=1).mean(dim=0)
-            cal_v4 = torch.softmax(logits_v4 / TEMPERATURE, dim=1).mean(dim=0)
-            raw_probs = V3_WEIGHT * raw_v3 + V4_WEIGHT * raw_v4
-            cal_probs = V3_WEIGHT * cal_v3 + V4_WEIGHT * cal_v4
+        if model_b2 is not None:
+            batch_b2 = torch.stack([preprocess_b2(v) for v in variants]).to(device)
+            logits_b2 = model_b2(batch_b2)
+            raw_b2 = torch.softmax(logits_b2, dim=1).mean(dim=0)
+            cal_b2 = torch.softmax(logits_b2 / TEMPERATURE, dim=1).mean(dim=0)
+            raw_probs = CONVNEXT_WEIGHT * raw_cn + B2_WEIGHT * raw_b2
+            cal_probs = CONVNEXT_WEIGHT * cal_cn + B2_WEIGHT * cal_b2
         else:
-            raw_probs, cal_probs = raw_v3, cal_v3
+            raw_probs, cal_probs = raw_cn, cal_cn
     return raw_probs, cal_probs
 
 
@@ -314,7 +314,6 @@ async def analyze(
     raw_confidence = float(raw_probs[pred_idx].item())
     calibrated_confidence = float(cal_probs[pred_idx].item())
 
-    # Normalleştirilmiş Shannon entropisi (0 = tamamen emin, 1 = tamamen kararsız)
     probs_clamped = torch.clamp(cal_probs, min=1e-8)
     entropy = float(-torch.sum(probs_clamped * torch.log(probs_clamped)).item())
     norm_entropy = entropy / float(np.log(len(CLASSES)))
@@ -323,7 +322,7 @@ async def analyze(
         or norm_entropy > ENTROPY_UNCERTAIN_THRESHOLD
     )
     uncertainty_msg = (
-        "Görünüm mevcut 13 cilt sınıfı arasında yüksek belirsizlik taşıyor "
+        "Görünüm mevcut 19 cilt sınıfı arasında yüksek belirsizlik taşıyor "
         "(tahriş veya kapsam dışı cilt bulgusu olabilir). Lütfen klinik değerlendirmeyi esas alın."
         if is_uncertain
         else None

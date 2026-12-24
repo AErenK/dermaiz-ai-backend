@@ -19,7 +19,8 @@
 | Baseline (`EfficientNet-B0`) | HAM10000 (`n=1494`) | %80.46 | 0.6970 | 0.5196 |
 | Hibrit v1 (`EfficientNet-B0`) | HAM10000 + PAD-UFES-20 (`n=1859`) | %79.72 | 0.7128 | 0.5519 |
 | Hibrit v2 (`EfficientNet-B2`, 7 Sınıf) | HAM10000 + PAD-UFES-20 (`n=1859`) | %81.76 | 0.7219 | **0.6266** |
-| **Hibrit v3 (`EfficientNet-B2`, 13 Sınıf)** | HAM10000 + PAD-UFES-20 + Skin22 (`n=3328`) | **%81.85** | **0.7936** | 0.6161 |
+| Hibrit v3 (`EfficientNet-B2`, 13 Sınıf) | HAM10000 + PAD-UFES-20 + Skin22 (`n=3328`) | %81.85 | 0.7936 | 0.6161 |
+| **Hibrit v5 (`ConvNeXt-Tiny`, 19 Sınıf)** | HAM10000 + PAD-UFES-20 + Skin22 (`n=3328`) | **%83.68** | 0.7868 | 0.6145 |
 
 - **Temperature Scaling (`T=1.5`) Kalibrasyonu:** HAM10000 test setinde ECE değeri `0.0857` → **`0.0285`** seviyesine düşürülmüştür.
 - **Akıllı Telefon Alt Kümesi (`PAD-UFES-20`, `n=329`):** Hibrit v2 ile **%76.29** doğruluk (`weighted F1: 0.7611`).
@@ -52,4 +53,5 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 - `train_hybrid.py` — HAM10000 + PAD-UFES-20 hibrit `v1` eğitim betiği (`EfficientNet-B0`)
 - `train_hybrid_v2.py` — `EfficientNet-B2` + `WeightedRandomSampler` + `Macro F1` checkpoint (`v2`)
 - `train_hybrid_v3.py` — HAM10000 + PAD-UFES-20 + Skin22 (`13` sınıf) kapsamlı cilt hastalıkları eğitimi
+- `train_hybrid_v5_19class.py` — Dengeli `19` sınıf eğitimi (`vitiligo`, `rosacea`, `scc`, `bullous`, `drug_eruption`, `bites` ayrılmış; `ConvNeXt-Tiny` / `EfficientNet-B2`)
 - `evaluate_experiments.py` — Karışıklık matrisi, ECE kalibrasyonu ve Yaklaşım 1 vs. Yaklaşım 2 triyaj kıyaslaması
