@@ -15,20 +15,6 @@ from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from torchvision import models, transforms
 from tqdm import tqdm
 
-# ==========================================================================
-# Dermaİz Hibrit v5 — Dengeli & Güçlü 19 Sınıf Modeli
-# 13 sınıftan ayrılan 6 yüksek değerli klinik sınıf:
-#   - vitiligo      (skin_22/Vitiligo — normal içinden ayrıldı)
-#   - rosacea       (skin_22/Rosacea — acne içinden ayrıldı)
-#   - scc           (PAD-UFES-20/SCC — akiec içinden ayrıldı)
-#   - bullous       (skin_22/Bullous — eczema içinden ayrıldı)
-#   - drug_eruption (skin_22/DrugEruption — eczema içinden ayrıldı)
-#   - bites         (skin_22/Infestations_Bites — infectious içinden ayrıldı)
-#
-# Kullanım:
-#   python3 train_hybrid_v5_19class.py --arch convnext_tiny
-#   python3 train_hybrid_v5_19class.py --arch efficientnet_b2
-# ==========================================================================
 
 HAM_DIR = "data/ham10000"
 HAM_METADATA_PATH = os.path.join(HAM_DIR, "HAM10000_metadata.csv")

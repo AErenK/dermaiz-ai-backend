@@ -51,7 +51,6 @@ def get_device():
 
 
 def split_without_leakage(df: pd.DataFrame):
-    # Aynı lesion_id yalnızca tek bir kümede yer alır (veri sızıntısı önlenir)
     gss1 = GroupShuffleSplit(n_splits=1, test_size=0.30, random_state=SEED)
     train_idx, temp_idx = next(gss1.split(df, df["dx"], groups=df["lesion_id"]))
     train_df = df.iloc[train_idx].copy()
@@ -87,7 +86,6 @@ def main():
     train_df, val_df, test_df = split_without_leakage(df)
     print(f"Train: {len(train_df)}, Val: {len(val_df)}, Test: {len(test_df)}")
 
-    # Yalnızca eğitim verisinde veri artırma (data augmentation)
     train_transform = transforms.Compose([
         transforms.Resize((224, 224)),
         transforms.RandomHorizontalFlip(),
@@ -114,7 +112,6 @@ def main():
     model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(CLASSES))
     model = model.to(device)
 
-    # Sınıf dengesizliği için ağırlıklı kayıp fonksiyonu
     counts = train_df["dx"].value_counts()
     weights = torch.tensor([len(train_df) / (len(CLASSES) * counts[c]) for c in CLASSES], dtype=torch.float32).to(device)
     criterion = nn.CrossEntropyLoss(weight=weights)
@@ -142,7 +139,6 @@ def main():
             torch.save(model.state_dict(), MODEL_SAVE_PATH)
             print(f"  -> En iyi model kaydedildi ({MODEL_SAVE_PATH})")
 
-    # Test kümesi değerlendirmesi (Rapor metrikleri)
     model.load_state_dict(torch.load(MODEL_SAVE_PATH, map_location=device))
     test_labels, test_preds = evaluate(model, test_loader, device)
 

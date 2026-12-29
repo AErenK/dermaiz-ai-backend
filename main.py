@@ -12,10 +12,9 @@ from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from PIL import Image, UnidentifiedImageError
 from torchvision import models, transforms
 
-# Decompression bomb (dev piksel) saldırılarına karşı sınır
 Image.MAX_IMAGE_PIXELS = 12_000_000
 
-MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # 8 MB
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 ALLOWED_PIL_FORMATS = {"JPEG", "PNG", "WEBP"}
 RATE_LIMIT_MAX_REQ = 20
@@ -49,7 +48,6 @@ def _enforce_rate_limit(request: Request) -> None:
     bucket.append(now)
 
 
-# 19 sınıf (HAM10000 + PAD-UFES-20 + Skin22 — Hibrit v5)
 CLASSES = [
     "akiec",
     "bcc",
@@ -80,21 +78,17 @@ B2_IMG_SIZE = 260
 CONVNEXT_WEIGHT = 0.55
 B2_WEIGHT = 0.45
 
-# Temperature Scaling kalibrasyon katsayısı
 TEMPERATURE = 1.5
-# OOD / Belirsizlik eşikleri
 CONFIDENCE_UNCERTAIN_THRESHOLD = 0.42
 ENTROPY_UNCERTAIN_THRESHOLD = 0.78
 
 device = torch.device("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
 
-# Ana model: v5 ConvNeXt-Tiny (19 sınıf, 288x288)
 model_convnext = models.convnext_tiny(weights=None)
 model_convnext.classifier[2] = nn.Linear(model_convnext.classifier[2].in_features, len(CLASSES))
 model_convnext.load_state_dict(torch.load(V5_CONVNEXT_PATH, map_location=device))
 model_convnext.to(device).eval()
 
-# Opsiyonel Ensemble ikinci omurga: v5 EfficientNet-B2 (19 sınıf, 260x260)
 model_b2 = None
 if os.path.exists(V5_B2_PATH):
     model_b2 = models.efficientnet_b2(weights=None)
@@ -105,7 +99,6 @@ if os.path.exists(V5_B2_PATH):
 else:
     print(f"19-sınıf v5 ConvNeXt-Tiny aktif ({V5_CONVNEXT_PATH}) | cihaz={device}")
 
-# Grad-CAM referansı
 model = model_convnext
 
 preprocess_convnext = transforms.Compose([

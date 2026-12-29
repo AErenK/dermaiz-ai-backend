@@ -14,16 +14,6 @@ from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from torchvision import models, transforms
 from tqdm import tqdm
 
-# ==========================================================================
-# Dermaİz Hibrit v4 — 13 Sınıf (ConvNeXt-Tiny, 288x288)
-# v3'e göre iyileştirmeler:
-#   1. Çift dengeleme kaldırıldı (sadece WeightedRandomSampler + Focal Loss)
-#   2. Differential LR + 2 epoch Linear Warmup + CosineAnnealingLR
-#   3. Mixup (p=0.35) + RandomErasing + Gradient Clipping (1.0)
-#   4. EMA (Exponential Moving Average) ağırlık takibi
-#   5. 4-yönlü Test-Time Augmentation (TTA) değerlendirmesi
-#   6. Varsa v3 (EfficientNet-B2) ile otomatik Ensemble testi
-# ==========================================================================
 
 HAM_DIR = "data/ham10000"
 HAM_METADATA_PATH = os.path.join(HAM_DIR, "HAM10000_metadata.csv")
@@ -212,7 +202,6 @@ def build_weighted_sampler(train_df: pd.DataFrame) -> WeightedRandomSampler:
         "skin_22": 1.1,
     }).values
     class_counts = train_df["dx"].value_counts()
-    # Yumuşak ters-karekök dengeleme (çift ağırlık olmadan tek merkezden)
     class_inv_sqrt = train_df["dx"].map(lambda c: 1.0 / (class_counts[c] ** 0.45)).values
     sample_weights = torch.tensor(source_weights * class_inv_sqrt, dtype=torch.double)
     return WeightedRandomSampler(weights=sample_weights, num_samples=len(train_df), replacement=True)
@@ -343,7 +332,6 @@ def main():
             images, labels = images.to(device), labels.to(device)
             optimizer.zero_grad()
 
-            # Mixup uygulaması (genelleştirmeyi ve Macro F1'i güçlendirir)
             if np.random.rand() < MIXUP_PROB:
                 lam = float(np.random.beta(MIXUP_ALPHA, MIXUP_ALPHA))
                 perm = torch.randperm(images.size(0), device=device)
@@ -362,7 +350,6 @@ def main():
 
         scheduler.step()
 
-        # EMA modeli ile doğrulama
         val_labels, val_probs = predict_probs(ema.ema, val_loader, device, use_tta=False)
         val_preds = np.argmax(val_probs, axis=1)
         val_acc = float((val_labels == val_preds).mean())
@@ -377,7 +364,6 @@ def main():
             torch.save(ema.ema.state_dict(), MODEL_SAVE_PATH)
             print(f"  -> En iyi Hibrit v4 EMA modeli kaydedildi ({MODEL_SAVE_PATH}, Macro F1: {best_val_macro_f1:.4f})")
 
-    # En iyi v4 modeli ile 4-yönlü TTA testi
     best_v4 = build_convnext_tiny(len(CLASSES)).to(device)
     best_v4.load_state_dict(torch.load(MODEL_SAVE_PATH, map_location=device))
 
@@ -390,7 +376,6 @@ def main():
     print("=== KARIŞIKLIK MATRİSİ (V4, 13 SINIF) ===")
     print(confusion_matrix(test_labels, v4_preds))
 
-    # Varsa v3 (EfficientNet-B2) ile ağırlıklı Ensemble değerlendirmesi
     if os.path.exists(V3_MODEL_PATH):
         v3_eval_transform = transforms.Compose([
             transforms.Resize((V3_IMG_SIZE, V3_IMG_SIZE)),

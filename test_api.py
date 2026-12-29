@@ -39,7 +39,7 @@ class DermaIzApiTest(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertEqual(data.get("status"), "ok")
-        self.assertEqual(data.get("num_classes"), 13)
+        self.assertEqual(data.get("num_classes"), 19)
         self.assertIn("ensemble_active", data)
 
     def test_quality_filter_rejects_dark_and_bright_and_flat(self):
@@ -100,7 +100,6 @@ class DermaIzApiTest(unittest.TestCase):
         self.assertIsInstance(data["is_uncertain"], bool)
         self.assertIsInstance(data["is_quality_ok"], bool)
 
-        # Grad-CAM base64 geçerli JPEG olmalı
         decoded = base64.b64decode(data["gradcam_base64"])
         self.assertGreater(len(decoded), 100)
 

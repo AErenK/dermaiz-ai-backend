@@ -114,7 +114,6 @@ def load_skin22_split(split_name: str) -> pd.DataFrame:
 
 
 def load_all_splits():
-    # 1. HAM10000
     ham_df = pd.read_csv(HAM_METADATA_PATH)
     ham_df = ham_df[ham_df["dx"].isin(CLASSES)].copy()
     ham_df["img_path"] = ham_df["image_id"].apply(lambda x: os.path.join(HAM_IMAGES_DIR, f"{x}.jpg"))
@@ -122,7 +121,6 @@ def load_all_splits():
     ham_df["source"] = "ham10000"
     ham_records = ham_df[["img_path", "dx", "group_id", "source"]]
 
-    # 2. PAD-UFES-20
     pad_df = pd.read_csv(PAD_METADATA_PATH)
     pad_df["dx"] = pad_df["diagnostic"].map(PAD_TO_TARGET)
     pad_df = pad_df[pad_df["dx"].isin(CLASSES)].copy()
@@ -139,7 +137,6 @@ def load_all_splits():
     lesion_df = pd.concat([ham_records, pad_records], ignore_index=True)
     lesion_train, lesion_val, lesion_test = split_without_leakage(lesion_df)
 
-    # 3. Skin Disease 22 (resmi train/test ayrımını koru, train'in %15'ini val yap)
     s22_train_full = load_skin22_split("train")
     s22_test = load_skin22_split("test")
 

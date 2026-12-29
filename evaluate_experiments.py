@@ -91,7 +91,6 @@ def run_model_and_calibration_eval():
     print(f"ECE (Ham): {expected_calibration_error(raw_probs, labels):.4f}")
     print(f"ECE (Temperature Scaled T={TEMPERATURE}): {expected_calibration_error(cal_probs, labels):.4f}")
 
-    # Kalite filtresi etki deneyi (geçen vs. reddedilen görsellerde model başarımı)
     quality_flags = []
     for path in test_df["img_path"].tolist():
         bgr = cv2.imread(path)
@@ -121,7 +120,6 @@ def run_triage_scenario_comparison():
     high_risk = {"mel", "bcc", "akiec"}
     mod_risk = {"bkl", "df", "vasc"}
 
-    # (Senaryo, pred, conf, q_ok, bleed, itch, fam, duration, changes, referans_öncelik)
     scenarios = [
         ("S01: Kanamalı ve büyüyen koyu ben", "nv", 0.72, True, True, False, True, "1–6 ay", "Boyut artışı, Renk koyulaşması", "Yüksek"),
         ("S02: Aile öykülü şüpheli melanom", "mel", 0.81, True, False, False, True, "1–6 ay", "Şekil asimetrisi", "Yüksek"),

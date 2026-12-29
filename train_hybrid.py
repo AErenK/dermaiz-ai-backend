@@ -40,7 +40,6 @@ SEED = 42
 
 
 def load_hybrid_dataframe() -> pd.DataFrame:
-    # 1. HAM10000 (Dermatoskopik görüntüler)
     ham_df = pd.read_csv(HAM_METADATA_PATH)
     ham_df = ham_df[ham_df["dx"].isin(CLASSES)].copy()
     ham_df["img_path"] = ham_df["image_id"].apply(lambda x: os.path.join(HAM_IMAGES_DIR, f"{x}.jpg"))
@@ -48,12 +47,10 @@ def load_hybrid_dataframe() -> pd.DataFrame:
     ham_df["source"] = "ham10000"
     ham_records = ham_df[["img_path", "dx", "group_id", "source"]]
 
-    # 2. PAD-UFES-20 (Akıllı telefon klinik görüntüleri)
     pad_df = pd.read_csv(PAD_METADATA_PATH)
     pad_df["dx"] = pad_df["diagnostic"].map(PAD_TO_HAM)
     pad_df = pad_df[pad_df["dx"].isin(CLASSES)].copy()
 
-    # imgs_part_1, imgs_part_2, imgs_part_3 alt klasörlerinden dosya yolunu eşleştir
     png_map = {
         os.path.basename(p): p
         for p in glob(os.path.join(PAD_IMAGES_DIR, "**", "*.png"), recursive=True)

@@ -106,7 +106,6 @@ def split_without_leakage(df: pd.DataFrame):
 
 
 def build_weighted_sampler(train_df: pd.DataFrame) -> WeightedRandomSampler:
-    # Akıllı telefon görüntülerini (PAD-UFES-20) 2.5x daha sık örnekleyerek domain dengesi kur
     source_weights = train_df["source"].map({"ham10000": 1.0, "pad_ufes_20": 2.5}).values
     class_counts = train_df["dx"].value_counts()
     class_inv_sqrt = train_df["dx"].map(lambda c: 1.0 / np.sqrt(class_counts[c])).values
@@ -190,7 +189,6 @@ def main():
     model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(CLASSES))
     model = model.to(device)
 
-    # Karekök ters frekans ağırlığı + label smoothing
     counts = train_df["dx"].value_counts()
     raw_weights = np.array([1.0 / np.sqrt(counts[c]) for c in CLASSES], dtype=np.float32)
     norm_weights = raw_weights / raw_weights.mean()
